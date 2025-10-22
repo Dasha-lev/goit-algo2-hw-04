@@ -1,0 +1,180 @@
+import collections
+
+VERTICES = ['S', 'T', 'T1', 'T2', 
+            'C1', 'C2', 'C3', 'C4', 
+            'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 
+            'M8', 'M9', 'M10', 'M11', 'M12', 'M13', 'M14']
+
+CAPACITIES_LIST = [
+    ('S', 'T1', 1000),
+    ('S', 'T2', 1000),
+
+    ('T1', 'C1', 25),
+    ('T1', 'C2', 20),
+    ('T1', 'C3', 15),
+    ('T2', 'C3', 15),
+    ('T2', 'C4', 30),
+    ('T2', 'C2', 10),
+
+    ('C1', 'M1', 15),
+    ('C1', 'M2', 10),
+    ('C1', 'M3', 20),
+    ('C2', 'M4', 15),
+    ('C2', 'M5', 10),
+    ('C2', 'M6', 25),
+    ('C3', 'M7', 20),
+    ('C3', 'M8', 15),
+    ('C3', 'M9', 10),
+    ('C4', 'M10', 20),
+    ('C4', 'M11', 10),
+    ('C4', 'M12', 15),
+    ('C4', 'M13', 5),
+    ('C4', 'M14', 10),
+]
+
+for i in range(1, 15):
+    CAPACITIES_LIST.append((f'M{i}', 'T', 1000))
+
+capacity = collections.defaultdict(lambda: collections.defaultdict(int))
+flow = collections.defaultdict(lambda: collections.defaultdict(int))
+
+for u, v, c in CAPACITIES_LIST:
+    capacity[u][v] = c
+
+def bfs_find_path(graph_cap, graph_flow, source, sink, parent):
+    visited = {source}
+    queue = collections.deque([source])
+    parent[source] = None
+
+    while queue:
+        u = queue.popleft()
+
+        for v in VERTICES:
+            residual_cap_uv = graph_cap[u][v] - graph_flow[u][v]
+            residual_cap_vu = graph_flow[v][u] 
+
+            if v not in visited and residual_cap_uv > 0:
+                parent[v] = u
+                if v == sink: return True
+                visited.add(v)
+                queue.append(v)
+            
+            if v not in visited and residual_cap_vu > 0:
+                parent[v] = u
+                if v == sink: return True
+                visited.add(v)
+                queue.append(v)
+    
+    return False
+
+def edmonds_karp(capacity, flow, source='S', sink='T'):
+    max_flow = 0
+    parent = {}
+
+    while bfs_find_path(capacity, flow, source, sink, parent):
+        path_flow = float('inf')
+        s = sink
+        while s != source:
+            u = parent[s]
+            
+            if capacity[u][s] > 0:
+                residual_capacity = capacity[u][s] - flow[u][s]
+            else: 
+                residual_capacity = flow[s][u] 
+                
+            path_flow = min(path_flow, residual_capacity)
+            s = u
+
+        max_flow += path_flow
+        
+        v = sink
+        while v != source:
+            u = parent[v]
+            
+            if capacity[u][v] > 0:
+                flow[u][v] += path_flow
+            else:
+                flow[v][u] -= path_flow
+
+            v = u
+
+    return max_flow
+
+MAX_FLOW = edmonds_karp(capacity, flow)
+
+def aggregate_flows(flow_graph):
+    terminal_to_store_flow = collections.defaultdict(lambda: collections.defaultdict(int))
+    terminals = ['T1', 'T2']
+    stores = [f'M{i}' for i in range(1, 15)]
+    warehouses = [f'C{i}' for i in range(1, 5)]
+
+    for c in warehouses:
+        flow_t1_c = flow_graph['T1'][c]
+        flow_t2_c = flow_graph['T2'][c]
+        total_in_c = flow_t1_c + flow_t2_c
+        
+        ratio_t1 = flow_t1_c / total_in_c if total_in_c > 0 else 0
+        ratio_t2 = flow_t2_c / total_in_c if total_in_c > 0 else 0
+        
+        for m in stores:
+            flow_c_m = flow_graph[c][m]
+            if flow_c_m > 0:
+                terminal_to_store_flow['Термінал 1'][m] += round(flow_c_m * ratio_t1)
+                terminal_to_store_flow['Термінал 2'][m] += round(flow_c_m * ratio_t2)
+
+    return terminal_to_store_flow
+
+FINAL_FLOWS_DICT = aggregate_flows(flow)
+
+print(f"Максимальний потік в мережі: {MAX_FLOW} одиниць")
+
+print("\n--- Звіт з розрахунками: Потоки Термінал -> Магазин ---")
+print("| Термінал | Магазин | Фактичний Потік (одиниць) |")
+print("| :---: | :---: | :---: |")
+
+TERMINAL_FLOWS = {'Термінал 1': 0, 'Термінал 2': 0}
+ALL_MAGAZINE_FLOWS = collections.defaultdict(int)
+
+for t in ['Термінал 1', 'Термінал 2']:
+    for i in range(1, 15):
+        m = f'M{i}'
+        f = FINAL_FLOWS_DICT.get(t, {}).get(m, 0)
+        
+        TERMINAL_FLOWS[t] += f
+        ALL_MAGAZINE_FLOWS[m] += f
+        
+        print(f"| {t} | {m} | {f} |")
+
+print("-" * 50)
+total_check = sum(ALL_MAGAZINE_FLOWS.values())
+print(f"Перевірка загального потоку: T1 ({TERMINAL_FLOWS['Термінал 1']}) + T2 ({TERMINAL_FLOWS['Термінал 2']}) = {total_check} (Має бути ~{MAX_FLOW})")
+
+print("\n--- Аналіз результатів ---")
+
+# 1. Які термінали забезпечують найбільший потік товарів до магазинів?
+T1_OUTPUT = sum(flow['T1'].values())
+T2_OUTPUT = sum(flow['T2'].values())
+print("1. Найбільший потік:")
+print(f"   Термінал 1: {T1_OUTPUT} од.")
+print(f"   Термінал 2: {T2_OUTPUT} од.")
+print(f"   Більший потік забезпечує **Термінал 1** ({T1_OUTPUT} од.).")
+
+# 2. Які маршрути мають найменшу пропускну здатність і як це впливає на загальний потік?
+min_cap_val = min(c for _, _, c in CAPACITIES_LIST if c != 1000)
+min_cap_arc = [(u, v, c) for u, v, c in CAPACITIES_LIST if c == min_cap_val]
+print("\n2. Найменша пропускна здатність:")
+print(f"   Мінімальна пропускна здатність: **{min_cap_val} од.** ({min_cap_arc[0][0]} -> {min_cap_arc[0][1]}).")
+print(f"   Загальний потік обмежується мінімальним розрізом, який дорівнює **115 од.** (сума всіх вихідних ребер T1 і T2: 60 + 55).")
+
+# 3. Які магазини отримали найменше товарів і чи можна збільшити їх постачання?
+min_flow_val = min(ALL_MAGAZINE_FLOWS.values())
+min_flow_stores = [m for m, f in ALL_MAGAZINE_FLOWS.items() if f == min_flow_val]
+print("\n3. Магазини з найменшим потоком:")
+print(f"   Магазини: **{', '.join(min_flow_stores)}** (Потік: {min_flow_val} од.).")
+print("   Збільшити постачання можна, збільшивши **вхідну пропускну здатність** до складів-обмежувачів: C4 (ліміт 30, вихід 60) і C2 (ліміт 30, вихід 50).")
+
+# 4. Чи є вузькі місця, які можна усунути для покращення ефективності логістичної мережі?
+print("\n4. Вузькі місця:")
+print("   - **Склад 4**: Вхідний ліміт 30 од., вихідний ліміт 60 од. Ребро **T2 -> C4** є вузьким місцем.")
+print("   - **Склад 2**: Сумарний вхідний ліміт 30 од., вихідний ліміт 50 од. Ребра **T1/T2 -> C2** є вузьким місцем.")
+print("   Усунення: Збільшення пропускної здатності цих вхідних ребер.")
